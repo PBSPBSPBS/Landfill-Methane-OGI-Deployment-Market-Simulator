@@ -1,0 +1,1507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Landfill Methane OGI: Product & Deployment Simulator</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React & ReactDOM 18 UMD CDNs -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel Standalone for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #e2e8f0;
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #0d9488;
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #0f766e;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #0d9488;
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+    }
+    .tab-scroll::-webkit-scrollbar {
+      height: 4px;
+    }
+    .tab-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useEffect, useRef } = React;
+
+    // --- VERIFIED EPA LMOP + INTERVIEW BENCHMARK DATA ---
+    const SITE_PRESETS = [
+      {
+        id: 'typical_us',
+        name: 'Typical U.S. Landfill',
+        badge: 'EPA National Median',
+        state: 'U.S.',
+        status: 'Open / Active',
+        totalAcres: 71,
+        activeAcres: 12,
+        wells: 80,
+        flares: 1,
+        windMph: 10,
+        vegPct: 15,
+        slopePct: 12,
+        deltaT: 4.5,
+        desc: 'Median size across 1,403 U.S. landfills with reported acreage in the EPA LMOP database.'
+      },
+      {
+        id: 'typical_gccs',
+        name: 'Typical Gas-Collecting Site',
+        badge: 'EPA GCCS Median',
+        state: 'U.S.',
+        status: 'Open / Active',
+        totalAcres: 85,
+        activeAcres: 15,
+        wells: 85,
+        flares: 2,
+        windMph: 11,
+        vegPct: 20,
+        slopePct: 15,
+        deltaT: 4.5,
+        desc: 'Median among 1,245 U.S. landfills equipped with an active gas collection & control system (GCCS).'
+      },
+      {
+        id: 'cedar_hills',
+        name: 'Cedar Hills (King County, WA)',
+        badge: 'Interview #1 Benchmark',
+        state: 'WA',
+        status: 'Open (460 ac total)',
+        totalAcres: 365,
+        activeAcres: 20,
+        wells: 1000,
+        flares: 5,
+        windMph: 18,
+        vegPct: 10,
+        slopePct: 22,
+        deltaT: 3.5,
+        desc: '365-acre waste footprint, >1,000 wells, 20-acre active cell (Area 8), 30–40 mph winter winds, 60+ elk.'
+      },
+      {
+        id: 'puente_hills',
+        name: 'Puente Hills (LA County, CA)',
+        badge: 'Interview #2 Benchmark',
+        state: 'CA',
+        status: 'Closed Canyon Site',
+        totalAcres: 590,
+        activeAcres: 25,
+        wells: 2200,
+        flares: 26,
+        windMph: 12,
+        vegPct: 65,
+        slopePct: 45,
+        deltaT: 5.5,
+        desc: 'Former largest U.S. landfill (closed 2013). Steep canyon slopes covered in dense scrub brush; ~2,200 wells.'
+      },
+      {
+        id: 'chiquita_canyon',
+        name: 'Chiquita Canyon (CA)',
+        badge: 'High-Enforcement Case',
+        state: 'CA',
+        status: 'Open (Elevated Temp)',
+        totalAcres: 227,
+        activeAcres: 30,
+        wells: 553,
+        flares: 3,
+        windMph: 14,
+        vegPct: 30,
+        slopePct: 35,
+        deltaT: 6.0,
+        desc: 'High-scrutiny Southern California canyon site driving CARB Landfill Methane Rule (LMR) enforcement.'
+      },
+      {
+        id: 'palos_verdes',
+        name: 'Palos Verdes (LA County, CA)',
+        badge: 'Zero-Migration Urban',
+        state: 'CA',
+        status: 'Closed (1979)',
+        totalAcres: 291,
+        activeAcres: 10,
+        wells: 441,
+        flares: 7,
+        windMph: 10,
+        vegPct: 70,
+        slopePct: 40,
+        deltaT: 5.0,
+        desc: 'Closed hazardous/MSW landfill with luxury homes 10 ft from the fence line; strict 0% boundary gas limit.'
+      }
+    ];
+
+    const TOP_STATES = [
+      { state: 'CA', name: 'California', total: 299, gccs: 159, openGccs: 76, closedGccs: 83, posPressure: 156, opProjects: 47, ucProjects: 14, medAcres: 103.3, medWells: 83 },
+      { state: 'TX', name: 'Texas', total: 129, gccs: 88, openGccs: 64, closedGccs: 22, posPressure: 82, opProjects: 29, ucProjects: 7, medAcres: 107.6, medWells: 92 },
+      { state: 'IL', name: 'Illinois', total: 96, gccs: 67, openGccs: 29, closedGccs: 37, posPressure: 64, opProjects: 18, ucProjects: 10, medAcres: 80.6, medWells: 84 },
+      { state: 'PA', name: 'Pennsylvania', total: 74, gccs: 56, openGccs: 41, closedGccs: 15, posPressure: 55, opProjects: 32, ucProjects: 4, medAcres: 98.8, medWells: 126 },
+      { state: 'NC', name: 'North Carolina', total: 123, gccs: 52, openGccs: 26, closedGccs: 26, posPressure: 48, opProjects: 25, ucProjects: 8, medAcres: 65.5, medWells: 65 },
+      { state: 'NY', name: 'New York', total: 86, gccs: 49, openGccs: 25, closedGccs: 24, posPressure: 43, opProjects: 20, ucProjects: 3, medAcres: 81.2, medWells: 100 },
+      { state: 'MI', name: 'Michigan', total: 60, gccs: 48, openGccs: 37, closedGccs: 11, posPressure: 47, opProjects: 35, ucProjects: 2, medAcres: 105.2, medWells: 111 },
+      { state: 'OH', name: 'Ohio', total: 73, gccs: 47, openGccs: 26, closedGccs: 21, posPressure: 48, opProjects: 14, ucProjects: 6, medAcres: 99.5, medWells: 112 },
+      { state: 'GA', name: 'Georgia', total: 77, gccs: 46, openGccs: 25, closedGccs: 21, posPressure: 47, opProjects: 17, ucProjects: 3, medAcres: 81.5, medWells: 93 },
+      { state: 'VA', name: 'Virginia', total: 74, gccs: 45, openGccs: 24, closedGccs: 21, posPressure: 44, opProjects: 23, ucProjects: 4, medAcres: 70.0, medWells: 70 },
+      { state: 'FL', name: 'Florida', total: 75, gccs: 43, openGccs: 28, closedGccs: 15, posPressure: 44, opProjects: 20, ucProjects: 5, medAcres: 125.5, medWells: 113 },
+      { state: 'WA', name: 'Washington', total: 54, gccs: 28, openGccs: 9, closedGccs: 19, posPressure: 27, opProjects: 3, ucProjects: 2, medAcres: 60.7, medWells: 75 }
+    ];
+
+    const AREA_BUCKETS = [
+      { label: '0–25 ac', sites: 47, midAcres: 15 },
+      { label: '25–50 ac', sites: 171, midAcres: 38 },
+      { label: '50–75 ac', sites: 225, midAcres: 62 },
+      { label: '75–100 ac', sites: 162, midAcres: 87 },
+      { label: '100–150 ac', sites: 231, midAcres: 122 },
+      { label: '150–200 ac', sites: 75, midAcres: 172 },
+      { label: '200–300 ac', sites: 77, midAcres: 240 },
+      { label: '300–500 ac', sites: 27, midAcres: 380 },
+      { label: '500+ ac', sites: 5, midAcres: 650 }
+    ];
+
+    const STAKEHOLDERS = [
+      {
+        id: 'ops_mgr',
+        role: 'Field Operations Manager',
+        example: 'e.g., Paul (LA County Sanitation Districts)',
+        quadrant: 'High Power · High Interest (Must Win)',
+        power: 90,
+        interest: 88,
+        color: '#0d9488',
+        caresAbout: 'Cutting manual walking labor (20–25 lb backpack in 95°F heat), theft/weather survival, zero pipe snagging, and positive-pressure flare/blower checks.',
+        vetoTrigger: 'Rejected an $18,000 laser leak gun because it could not export compliance logs, and rejected dragging-tube drones because hoses snag on brush.'
+      },
+      {
+        id: 'lfg_eng',
+        role: 'Landfill Gas (LFG) Engineer',
+        example: 'e.g., Sam & Dan (King County Cedar Hills)',
+        quadrant: 'High Power · High Interest (Technical Gatekeeper)',
+        power: 85,
+        interest: 95,
+        color: '#0284c7',
+        caresAbout: 'Actionable leak localization (pinpointing exact well boots/trenches), defensible emission rate (flux) data, and preventing >12% air intrusion that shuts down energy plants.',
+        vetoTrigger: 'Cancelled thermal drone flights and Gazopod pilots after finding relative temperature data unactionable and ground tubing destroyed by frost and elk.'
+      },
+      {
+        id: 'regulators',
+        role: 'Air Regulators (EPA / CARB / Local AQMD)',
+        example: 'Title V Permits, CARB LMR, EPA Enforcement',
+        quadrant: 'High Power · Moderate Interest (Rulemaker)',
+        power: 96,
+        interest: 62,
+        color: '#d97706',
+        caresAbout: 'Auditable Method 21 / OTM-51 compliance logs, 500 ppm instantaneous / 25 ppm integrated thresholds, and closing steep-slope monitoring loopholes.',
+        vetoTrigger: 'If a sensor is not certified under CARB Appendix A-1 or EPA OTM, operators must buy it ON TOP OF quarterly walking—killing budget ROI.'
+      },
+      {
+        id: 'upper_mgmt',
+        role: 'Agency Board / Corporate VP',
+        example: 'Public Utility Board or Waste Corp VP',
+        quadrant: 'High Power · Low Daily Interest (Check Signer)',
+        power: 88,
+        interest: 35,
+        color: '#6366f1',
+        caresAbout: 'Avoiding Chiquita Canyon-style lawsuits/news scandals, staying within capped 30-year post-closure trust funds, and reducing field headcount costs.',
+        vetoTrigger: 'Blocks CapEx on closed landfills unless justified as mandatory regulatory compliance or legal risk mitigation.'
+      },
+      {
+        id: 'consultants',
+        role: 'Environmental Consultants',
+        example: 'Third-party SEM & Drone Contractors',
+        quadrant: 'Low Power · Moderate Interest (Channel Partner)',
+        power: 35,
+        interest: 55,
+        color: '#64748b',
+        caresAbout: 'Billable survey contracts and proven, off-the-shelf tools that require minimal R&D risk.',
+        vetoTrigger: 'Often pitch expensive aerial surveys ($100k/quarter) out of touch with public budgets; can be bypassed via direct low-cost operator pilots.'
+      }
+    ];
+
+    const FEATURE_ROADMAP = [
+      {
+        priority: 'P0 · Must-Have',
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+        title: 'Audit-Ready Compliance Logging & Bulk Data Export',
+        why: 'LA County rejected an $18k laser gun solely for lacking compliance logs; King County flagged 2-month export caps and FOIA/Public Records ownership as major vendor blockers.',
+        spec: 'Timestamped, GPS-tagged leak logs (CSV/GIS API), tenant-isolated cloud storage, and full historical bulk download.'
+      },
+      {
+        priority: 'P0 · Must-Have',
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+        title: '100% Off-Grid, Tubing-Free, Theft-Hardened Pole Enclosure',
+        why: 'Mid-landfill sites lack grid power and fiber optics; Gazopod tubing froze and was shattered by 60+ elk; LA County suffers chronic wire theft and 95°F heat.',
+        spec: 'Solar + LiFePO4 battery pack, LTE/5G cellular uplink, zero exposed hoses/cables, tamper-resistant mast rated for 80 mph gusts.'
+      },
+      {
+        priority: 'P0 · Must-Have',
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+        title: 'Pinpoint Source Localization + Defensible Flux Rate',
+        why: 'Wind shifts plumes away from leaks; operators refuse to chase vague plumes and need repeatable emission rates (kg/hr) that hold up under 5-year regulatory audits.',
+        spec: 'Single-pixel OGI + RGB visual overlay with anemometer wind-backtracking to localize leaks within <3 meters.'
+      },
+      {
+        priority: 'P1 · Wedge',
+        badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+        title: 'Positive-Pressure Plant, Flare & Active-Face Mode',
+        why: 'Collection fields run under vacuum (sucking air in rather than venting methane out), whereas blowers, flares, RNG plants, and active cells vent pressurized gas.',
+        spec: 'Pre-configured alert profiles for compressor skids, flare headers, and active working-face boundaries.'
+      },
+      {
+        priority: 'P1 · Wedge',
+        badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+        title: 'CARB Appendix A-1 / EPA Alternative SEM Certification',
+        why: 'Starting Jan 2026–2027, CARB LMR removes steep-slope variances on 188 CA landfills where scrub brush blocks low-flying sniffer drones.',
+        spec: 'Vendor-led certification package enabling standoff OGI on elevated ridges/overlooks to replace dangerous slope walking.'
+      },
+      {
+        priority: 'P2 · Upside',
+        badgeClass: 'bg-teal-100 text-teal-800 border-teal-200',
+        title: 'Header-Line Air Intrusion (O₂ / Flow) Telemetry Integration',
+        why: 'Both King County and LA County cited oxygen intrusion (>12–14% shuts down energy plants and risks subsurface fires) as their hardest unsolved operational problem.',
+        spec: 'Ingest existing pitot-tube O₂/flow telemetry into the same GIS map to correlate surface cracks with vacuum leaks.'
+      }
+    ];
+
+    // --- CHART.JS WRAPPER COMPONENT ---
+    function ChartCanvas({ type, data, options, height = 260 }) {
+      const canvasRef = useRef(null);
+      const chartRef = useRef(null);
+
+      useEffect(() => {
+        if (!canvasRef.current) return;
+        if (chartRef.current) {
+          chartRef.current.destroy();
+        }
+        const ctx = canvasRef.current.getContext('2d');
+        chartRef.current = new Chart(ctx, {
+          type,
+          data,
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            ...options
+          }
+        });
+        return () => {
+          if (chartRef.current) {
+            chartRef.current.destroy();
+          }
+        };
+      }, [type, JSON.stringify(data), JSON.stringify(options)]);
+
+      return (
+        <div style={{ height: `${height}px`, position: 'relative', width: '100%' }}>
+          <canvas ref={canvasRef} />
+        </div>
+      );
+    }
+
+    function Badge({ children, variant = 'slate' }) {
+      const styles = {
+        slate: 'bg-slate-100 text-slate-700 border-slate-200',
+        teal: 'bg-teal-50 text-teal-800 border-teal-200',
+        amber: 'bg-amber-50 text-amber-800 border-amber-200',
+        indigo: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        emerald: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        rose: 'bg-rose-50 text-rose-800 border-rose-200'
+      };
+      return (
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${styles[variant] || styles.slate}`}>
+          {children}
+        </span>
+      );
+    }
+
+    function App() {
+      // --- INTERACTIVE STATE ---
+      const [selectedPresetId, setSelectedPresetId] = useState('cedar_hills');
+      const [isCustom, setIsCustom] = useState(false);
+      const [showPrimer, setShowPrimer] = useState(true);
+      const [activeTab, setActiveTab] = useState('geometry');
+
+      // Site & Sensor Parameters
+      const [totalAcres, setTotalAcres] = useState(365);
+      const [activeAcres, setActiveAcres] = useState(20);
+      const [nominalRangeM, setNominalRangeM] = useState(150);
+      const [windMph, setWindMph] = useState(18);
+      const [vegPct, setVegPct] = useState(10);
+      const [slopePct, setSlopePct] = useState(22);
+      const [deltaT, setDeltaT] = useState(3.5);
+      const [selectedStakeholder, setSelectedStakeholder] = useState(STAKEHOLDERS[0]);
+
+      // Apply a site preset
+      const applyPreset = (preset) => {
+        setSelectedPresetId(preset.id);
+        setIsCustom(false);
+        setTotalAcres(preset.totalAcres);
+        setActiveAcres(Math.min(preset.activeAcres, preset.totalAcres));
+        setWindMph(preset.windMph);
+        setVegPct(preset.vegPct);
+        setSlopePct(preset.slopePct);
+        setDeltaT(preset.deltaT);
+      };
+
+      // Handlers that mark state as Custom and enforce constraints
+      const handleTotalAcresChange = (val) => {
+        const nextTotal = Number(val);
+        setTotalAcres(nextTotal);
+        if (activeAcres > nextTotal) {
+          setActiveAcres(nextTotal);
+        }
+        setIsCustom(true);
+      };
+
+      const handleActiveAcresChange = (val) => {
+        const nextActive = Math.min(Number(val), totalAcres);
+        setActiveAcres(nextActive);
+        setIsCustom(true);
+      };
+
+      const currentPreset = SITE_PRESETS.find((p) => p.id === selectedPresetId) || SITE_PRESETS[0];
+
+      // --- CORE ENGINEERING & ECONOMIC CALCULATIONS ---
+      const model = useMemo(() => {
+        const SQM_PER_ACRE = 4046.8564;
+        const HEX_PACK_EFF = 0.82699; // Exact hexagonal circle covering efficiency
+        const OVERLAP_BUFFER = 0.85;  // 15% overlap for triangulation & blind-spot margin
+        const NET_PACK = HEX_PACK_EFF * OVERLAP_BUFFER; // ~0.703
+
+        // Environmental Derating Factors (anchored to interview & OGI physics)
+        // 1. Wind dispersion: Above 8 mph, plumes disperse faster, shrinking reliable detection distance
+        const windFactor = Math.max(0.45, Math.min(1.0, 1 - Math.max(0, windMph - 8) * 0.015));
+        // 2. Vegetation / scrub brush occlusion: California canyons block ground-level line-of-sight
+        const vegFactor = Math.max(0.30, 1 - (vegPct / 100) * 0.65);
+        // 3. Terrain slope occlusion: Steep canyons create blind spots behind berms/lifts
+        const slopeFactor = Math.max(0.55, 1 - (slopePct / 100) * 0.40);
+        // 4. Thermal contrast (Delta-T between gas plume and background soil/sky)
+        const thermalFactor = deltaT >= 5 ? 1.0 : Math.max(0.65, 0.65 + (deltaT / 5) * 0.35);
+
+        const combinedFactor = windFactor * vegFactor * slopeFactor * thermalFactor;
+        const effectiveRangeM = Math.max(15, Math.round(nominalRangeM * combinedFactor));
+        const retentionPct = Math.round((effectiveRangeM / nominalRangeM) * 100);
+
+        // Area covered per stationary 360-deg pole sensor (acres)
+        const acresPerUnit = (NET_PACK * Math.PI * Math.pow(effectiveRangeM, 2)) / SQM_PER_ACRE;
+
+        // Unit counts for Whole Site vs. Targeted Hotspot / Active Cell
+        const wholeSiteUnits = Math.max(1, Math.ceil(totalAcres / acresPerUnit));
+        const hotspotUnits = Math.max(1, Math.ceil(activeAcres / acresPerUnit));
+
+        // Manual Method 21 Walking Benchmark (30m serpentine path + 30% wellhead detour @ ~1.2 mph effective pace)
+        const walkMilesPerQuarter = (totalAcres * (SQM_PER_ACRE / 30) * 1.30) / 1609.34;
+        const walkHoursPerQuarter = walkMilesPerQuarter / 1.2;
+        const walkHoursPerYear = walkHoursPerQuarter * 4;
+        const manualAnnualCost = Math.round(walkHoursPerYear * 95 + 1200); // $95/hr burdened tech + calibration/maintenance
+        const manual5YrTCO = Math.round(12000 + manualAnnualCost * 5); // Includes $12k TVA-1000 amortized
+
+        // 5-Year TCO across Robotic Architectures (Hardware CapEx + 5-yr Ops/Data/Maintenance)
+        // A. Stationary Poles (Whole Site)
+        const poleUnitCapex = 16500;
+        const poleAnnualOps = 1800; // cellular + cloud + solar battery upkeep
+        const wholePole5YrTCO = wholeSiteUnits * (poleUnitCapex + poleAnnualOps * 5);
+
+        // B. Stationary Poles (Hotspot / Positive-Pressure Wedge Only)
+        const hotspotPole5YrTCO = hotspotUnits * (poleUnitCapex + poleAnnualOps * 5);
+
+        // C. Autonomous / Contracted OGI Drone (Monthly surveys; 150 acres/day capacity)
+        const droneSortieDaysPerMonth = Math.max(1, Math.ceil(totalAcres / 150));
+        const droneCapex = 58000;
+        const droneAnnualOps = droneSortieDaysPerMonth * 12 * 1450 + 8500; // pilot/weather rescheduling + software
+        const drone5YrTCO = droneCapex + droneAnnualOps * 5;
+
+        // D. Autonomous Ground Robot (UGV) (Slow 1.5 mph traverse; penalized heavily by steep slopes & thick brush)
+        const terrainPenalty = 1 + (slopePct / 100) * 1.6 + (vegPct / 100) * 1.4;
+        const ugvCount = Math.max(1, Math.ceil((totalAcres / 120) * terrainPenalty));
+        const ugvCapex = 72000 * ugvCount;
+        const ugvAnnualOps = 14000 * ugvCount;
+        const ugv5YrTCO = ugvCapex + ugvAnnualOps * 5;
+
+        // Modality Recommendation Logic
+        let recommendedModality = 'Targeted Poles (Hotspot + Plant)';
+        let recommendationReason = 'Whole-site pole coverage requires too many units once wind and terrain shrink sensor reach, whereas focusing poles on the active hotspot and positive-pressure plant delivers 24/7 monitoring at a fraction of the cost.';
+        if (wholeSiteUnits <= 6 && vegPct < 35 && slopePct < 30) {
+          recommendedModality = 'Full-Site Stationary Poles';
+          recommendationReason = 'Compact acreage and clear line of sight allow just a handful of elevated poles to cover the entire landfill continuously.';
+        } else if (vegPct >= 45 || slopePct >= 35) {
+          recommendedModality = 'Elevated Overlook Poles + High-Altitude Drone';
+          recommendationReason = 'Dense scrub brush and steep canyon slopes block ground-level line of sight and ground robots—mount poles on high perimeter ridges overlooking the deck or deploy aerial OGI.';
+        } else if (totalAcres >= 250 && vegPct < 30) {
+          recommendedModality = 'Hybrid: Hotspot Poles + Monthly OGI Drone';
+          recommendationReason = 'Open terrain across a massive footprint makes monthly OGI drone sweeps ideal for broad compliance, paired with 24/7 poles at the active face and flare station.';
+        }
+
+        // U.S. EPA LMOP National Fleet Demand using the user's live effectiveRangeM
+        const totalNationalWholeSiteUnits = AREA_BUCKETS.reduce((acc, b) => {
+          const u = Math.max(1, Math.ceil(b.midAcres / acresPerUnit));
+          return acc + b.sites * u;
+        }, 0);
+        // Scale from 1,020 GCCS sites with known acreage to all 1,245 GCCS sites
+        const scaledNationalWholeSiteUnits = Math.round(totalNationalWholeSiteUnits * (1245 / 1020));
+        // Positive-pressure beachhead (1,295 flare pads + 884 operational/planned LFGTE/RNG plants)
+        const positivePressureBeachheadUnits = 3063;
+
+        return {
+          windFactor,
+          vegFactor,
+          slopeFactor,
+          thermalFactor,
+          combinedFactor,
+          effectiveRangeM,
+          retentionPct,
+          acresPerUnit,
+          wholeSiteUnits,
+          hotspotUnits,
+          walkMilesPerQuarter,
+          walkHoursPerQuarter,
+          walkHoursPerYear,
+          manual5YrTCO,
+          wholePole5YrTCO,
+          hotspotPole5YrTCO,
+          drone5YrTCO,
+          ugv5YrTCO,
+          ugvCount,
+          recommendedModality,
+          recommendationReason,
+          scaledNationalWholeSiteUnits,
+          positivePressureBeachheadUnits
+        };
+      }, [totalAcres, activeAcres, nominalRangeM, windMph, vegPct, slopePct, deltaT]);
+
+      // --- HEXAGONAL SVG SITE MAP GEOMETRY ---
+      const svgMap = useMemo(() => {
+        const W = 540;
+        const H = 340;
+        const pad = 28;
+        // Scale landfill rectangle proportionally to totalAcres (visual aspect 1.55:1)
+        const maxDrawW = W - pad * 2;
+        const maxDrawH = H - pad * 2;
+        const sizeRatio = Math.sqrt(Math.max(15, totalAcres) / 600);
+        const siteW = Math.max(150, Math.min(maxDrawW, maxDrawW * (0.42 + 0.58 * sizeRatio)));
+        const siteH = Math.max(105, Math.min(maxDrawH, maxDrawH * (0.42 + 0.58 * sizeRatio)));
+        const siteX = (W - siteW) / 2;
+        const siteY = (H - siteH) / 2;
+
+        // Active cell / hotspot box proportional to activeAcres / totalAcres
+        const activeRatio = Math.max(0.04, Math.min(1, activeAcres / Math.max(1, totalAcres)));
+        const activeLinear = Math.sqrt(activeRatio);
+        const actW = Math.max(28, siteW * activeLinear * 0.92);
+        const actH = Math.max(24, siteH * activeLinear * 0.92);
+        const actX = siteX + siteW - actW - 10;
+        const actY = siteY + siteH - actH - 10;
+
+        // Convert site meters to SVG pixels
+        const siteSqM = totalAcres * 4046.8564;
+        const aspect = siteW / siteH;
+        const realHeightM = Math.sqrt(siteSqM / aspect);
+        const pxPerMeter = siteH / realHeightM;
+
+        const rEffPx = Math.max(10, Math.min(160, model.effectiveRangeM * pxPerMeter));
+        const rNomPx = Math.max(rEffPx, Math.min(210, nominalRangeM * pxPerMeter));
+
+        // Generate hexagonal sensor grid clipped inside landfill boundary (capped at 85 rendered nodes for SVG clarity)
+        const dx = rEffPx * 1.62;
+        const dy = rEffPx * 1.40;
+        const nodes = [];
+        let rowIdx = 0;
+        for (let y = siteY + Math.min(rEffPx * 0.65, siteH / 2); y <= siteY + siteH - 4; y += Math.max(18, dy)) {
+          const offsetX = rowIdx % 2 === 1 ? dx / 2 : 0;
+          for (let x = siteX + Math.min(rEffPx * 0.65, siteW / 2) + offsetX; x <= siteX + siteW - 4; x += Math.max(18, dx)) {
+            if (nodes.length < 85) {
+              const inHotspot = x >= actX - rEffPx * 0.35 && y >= actY - rEffPx * 0.35;
+              nodes.push({ x, y, inHotspot });
+            }
+          }
+          rowIdx++;
+        }
+        if (nodes.length === 0) {
+          nodes.push({ x: siteX + siteW / 2, y: siteY + siteH / 2, inHotspot: true });
+        }
+
+        return { W, H, siteX, siteY, siteW, siteH, actX, actY, actW, actH, rEffPx, rNomPx, nodes };
+      }, [totalAcres, activeAcres, nominalRangeM, model.effectiveRangeM]);
+
+      // --- CHART CONFIGURATIONS ---
+      const deratingChartData = {
+        labels: ['Lab Spec (Ideal)', 'After Wind', 'After Brush', 'After Slope', 'Real-World Reach'],
+        datasets: [
+          {
+            label: 'Effective Detection Distance (meters)',
+            data: [
+              nominalRangeM,
+              Math.round(nominalRangeM * model.windFactor),
+              Math.round(nominalRangeM * model.windFactor * model.vegFactor),
+              Math.round(nominalRangeM * model.windFactor * model.vegFactor * model.slopeFactor),
+              model.effectiveRangeM
+            ],
+            backgroundColor: ['#94a3b8', '#38bdf8', '#fbbf24', '#fb923c', '#0d9488'],
+            borderRadius: 6
+          }
+        ]
+      };
+
+      const tcoChartData = {
+        labels: [
+          'Manual Walking (TVA-1000)',
+          `Target Poles Only (${model.hotspotUnits} units)`,
+          `Full-Site Poles (${model.wholeSiteUnits} units)`,
+          'Monthly OGI Drone',
+          `Ground Robot (${model.ugvCount} UGV)`
+        ],
+        datasets: [
+          {
+            label: '5-Year Total Cost ($ USD)',
+            data: [
+              model.manual5YrTCO,
+              model.hotspotPole5YrTCO,
+              model.wholePole5YrTCO,
+              model.drone5YrTCO,
+              model.ugv5YrTCO
+            ],
+            backgroundColor: ['#64748b', '#0d9488', '#0284c7', '#6366f1', '#f59e0b'],
+            borderRadius: 6
+          }
+        ]
+      };
+
+      const stateChartData = {
+        labels: TOP_STATES.map((s) => s.state),
+        datasets: [
+          {
+            label: 'Positive-Pressure Sites (Flares / LFGTE / RNG)',
+            data: TOP_STATES.map((s) => s.posPressure),
+            backgroundColor: '#0d9488',
+            borderRadius: 4
+          },
+          {
+            label: 'Total Gas-Collecting Landfills (GCCS)',
+            data: TOP_STATES.map((s) => s.gccs),
+            backgroundColor: '#cbd5e1',
+            borderRadius: 4
+          }
+        ]
+      };
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* TOP HEADER */}
+          <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-500/20 text-teal-300 border border-teal-500/30">
+                    PRODUCT & DEPLOYMENT SIMULATOR
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    EPA LMOP (2,641 Landfills) + Operator Field Interviews
+                  </span>
+                </div>
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white mt-1">
+                  Landfill Methane OGI Camera: Coverage, Modality & Market Simulator
+                </h1>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowPrimer(!showPrimer)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+                >
+                  {showPrimer ? 'Hide 30-Sec Guide' : 'Show 30-Sec Guide'}
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* COLLAPSIBLE 30-SECOND PRIMER FOR NEW VIEWERS */}
+          {showPrimer && (
+            <section className="bg-teal-950 text-teal-50 border-b border-teal-900">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs leading-relaxed">
+                  <div className="bg-teal-900/50 rounded-lg p-3 border border-teal-800/80">
+                    <div className="font-semibold text-teal-300 uppercase tracking-wider text-[11px] mb-1">
+                      1. What is this product?
+                    </div>
+                    <p className="text-teal-100">
+                      An <strong>Optical Gas Imaging (OGI)</strong> methane camera that sees invisible gas leaks and calculates leak rates—deployable on a <strong>stationary 360° pole</strong>, a <strong>drone</strong>, or a <strong>ground robot</strong>.
+                    </p>
+                  </div>
+                  <div className="bg-teal-900/50 rounded-lg p-3 border border-teal-800/80">
+                    <div className="font-semibold text-amber-300 uppercase tracking-wider text-[11px] mb-1">
+                      2. Crucial Physics Insight (From Interviews)
+                    </div>
+                    <p className="text-teal-100">
+                      Landfill collection pipes run under <strong>vacuum</strong>—cracked pipes suck air <em>in</em> rather than leaking gas out. Cameras only see <strong>positive-pressure</strong> leaks (energy plants, flares) and open <strong>active cells</strong>.
+                    </p>
+                  </div>
+                  <div className="bg-teal-900/50 rounded-lg p-3 border border-teal-800/80">
+                    <div className="font-semibold text-sky-300 uppercase tracking-wider text-[11px] mb-1">
+                      3. How to use this simulator
+                    </div>
+                    <p className="text-teal-100">
+                      Pick a real landfill profile on the left and adjust <strong>site size, wind, brush, and slope</strong>. Watch how real-world conditions shrink camera reach and reshape unit counts, 5-year costs, and U.S. market size.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* MAIN WORKSPACE */}
+          <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              
+              {/* LEFT SIDEBAR: PLAIN-ENGLISH SCENARIO CONTROLS */}
+              <aside className="lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-5 lg:sticky lg:top-20">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <h2 className="text-sm font-bold text-slate-900">Step 1: Choose a Real Landfill Profile</h2>
+                    {isCustom ? (
+                      <Badge variant="amber">Custom Edited</Badge>
+                    ) : (
+                      <Badge variant="teal">Verified Preset</Badge>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                    {SITE_PRESETS.map((preset) => {
+                      const active = preset.id === selectedPresetId && !isCustom;
+                      return (
+                        <button
+                          key={preset.id}
+                          onClick={() => applyPreset(preset)}
+                          className={`text-left px-3 py-2 rounded-lg border transition flex items-center justify-between ${
+                            active
+                              ? 'bg-teal-50 border-teal-500 text-teal-950 shadow-xs'
+                              : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="text-xs font-semibold truncate">{preset.name}</div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {preset.totalAcres} ac · {preset.wells.toLocaleString()} wells · {preset.status}
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                            {preset.state}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-2 bg-slate-50 p-2 rounded border border-slate-100">
+                    {currentPreset.desc}
+                  </p>
+                </div>
+
+                <hr className="border-slate-100" />
+
+                {/* STEP 2: SITE & CAMERA SLIDERS */}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-slate-900">Step 2: Adjust Site & Field Conditions</h2>
+                    {isCustom && (
+                      <button
+                        onClick={() => applyPreset(currentPreset)}
+                        className="text-[11px] font-medium text-teal-700 hover:underline"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Total Landfill Footprint */}
+                  <div>
+                    <div className="flex justify-between items-baseline mb-1">
+                      <label className="text-xs font-semibold text-slate-800">
+                        Total Landfill Footprint
+                      </label>
+                      <span className="text-xs font-bold text-teal-700">{totalAcres} acres</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="20"
+                      max="650"
+                      step="5"
+                      value={totalAcres}
+                      onChange={(e) => handleTotalAcresChange(e.target.value)}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Total waste area regulated for quarterly gas checks (U.S. median: 71 ac).
+                    </p>
+                  </div>
+
+                  {/* Active Dumping Zone / Hotspot */}
+                  <div>
+                    <div className="flex justify-between items-baseline mb-1">
+                      <label className="text-xs font-semibold text-slate-800">
+                        Active Dumping / Hotspot Zone
+                      </label>
+                      <span className="text-xs font-bold text-amber-700">{activeAcres} acres</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="2"
+                      max={Math.max(5, Math.min(150, totalAcres))}
+                      step="1"
+                      value={activeAcres}
+                      onChange={(e) => handleActiveAcresChange(e.target.value)}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Open waste cell or known leaky trench where ~90% of surface leaks occur.
+                    </p>
+                  </div>
+
+                  {/* Ideal Camera Reach */}
+                  <div>
+                    <div className="flex justify-between items-baseline mb-1">
+                      <label className="text-xs font-semibold text-slate-800">
+                        Ideal Camera Reach <span className="font-normal text-slate-400">(R₀)</span>
+                      </label>
+                      <span className="text-xs font-bold text-slate-800">{nominalRangeM} m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="50"
+                      max="300"
+                      step="10"
+                      value={nominalRangeM}
+                      onChange={(e) => {
+                        setNominalRangeM(Number(e.target.value));
+                        setIsCustom(true);
+                      }}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Lab-rated detection radius in calm air before wind, brush, or slope penalties.
+                    </p>
+                  </div>
+
+                  {/* Wind Speed */}
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="text-xs font-semibold text-slate-800">Average Wind Speed</label>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">
+                          -{Math.round((1 - model.windFactor) * 100)}% reach
+                        </span>
+                        <span className="text-xs font-bold text-slate-800">{windMph} mph</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min="2"
+                      max="40"
+                      step="1"
+                      value={windMph}
+                      onChange={(e) => {
+                        setWindMph(Number(e.target.value));
+                        setIsCustom(true);
+                      }}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      High wind dilutes gas plumes rapidly (Cedar Hills hits 30–40 mph in winter).
+                    </p>
+                  </div>
+
+                  {/* Brush & Vegetation Cover */}
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="text-xs font-semibold text-slate-800">Scrub Brush & Tree Cover</label>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                          -{Math.round((1 - model.vegFactor) * 100)}% reach
+                        </span>
+                        <span className="text-xs font-bold text-slate-800">{vegPct}%</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="85"
+                      step="5"
+                      value={vegPct}
+                      onChange={(e) => {
+                        setVegPct(Number(e.target.value));
+                        setIsCustom(true);
+                      }}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Blocks ground-level camera sightlines & snags low-flying drone hoses (CA sites).
+                    </p>
+                  </div>
+
+                  {/* Terrain Steepness */}
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="text-xs font-semibold text-slate-800">Canyon / Slope Steepness</label>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-orange-50 text-orange-700">
+                          -{Math.round((1 - model.slopeFactor) * 100)}% reach
+                        </span>
+                        <span className="text-xs font-bold text-slate-800">{slopePct}% grade</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="60"
+                      step="2"
+                      value={slopePct}
+                      onChange={(e) => {
+                        setSlopePct(Number(e.target.value));
+                        setIsCustom(true);
+                      }}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Creates blind spots behind trash lifts and slows ground robots.
+                    </p>
+                  </div>
+
+                  {/* Thermal Contrast */}
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="text-xs font-semibold text-slate-800">Gas-to-Ground Temp Gap (ΔT)</label>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                          -{Math.round((1 - model.thermalFactor) * 100)}% reach
+                        </span>
+                        <span className="text-xs font-bold text-slate-800">{deltaT.toFixed(1)} °C</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="10"
+                      step="0.5"
+                      value={deltaT}
+                      onChange={(e) => {
+                        setDeltaT(Number(e.target.value));
+                        setIsCustom(true);
+                      }}
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      IR gas cameras need temperature contrast between warm landfill gas and air.
+                    </p>
+                  </div>
+                </div>
+              </aside>
+
+              {/* RIGHT MAIN CONTENT AREA */}
+              <div className="lg:col-span-8 space-y-5">
+                
+                {/* LIVE PRODUCT RECOMMENDATION BANNER */}
+                <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-xl p-4 sm:p-5 shadow-sm border border-slate-700">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-400">
+                      Live Product Decision Takeaway
+                    </span>
+                    <span className="text-xs text-slate-300">
+                      Recommended Strategy: <strong className="text-white">{model.recommendedModality}</strong>
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                    {model.recommendationReason}
+                  </p>
+                </div>
+
+                {/* 4 PLAIN-ENGLISH KPI SUMMARY CARDS */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-medium text-slate-500">Real-World Sensor Reach</div>
+                    <div className="text-2xl font-bold text-teal-700 mt-1">{model.effectiveRangeM} m</div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      Down from {nominalRangeM}m ideal ({model.retentionPct}% kept)
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-medium text-slate-500">Area Covered per Pole</div>
+                    <div className="text-2xl font-bold text-slate-900 mt-1">
+                      {model.acresPerUnit.toFixed(1)} <span className="text-sm font-semibold">ac</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      Includes 15% hex overlap margin
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-medium text-slate-500">Poles for Full Landfill</div>
+                    <div className="text-2xl font-bold text-slate-900 mt-1">
+                      {model.wholeSiteUnits} <span className="text-sm font-semibold">units</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      For all {totalAcres} acres
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-xl border border-amber-200 bg-amber-50/30 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-medium text-amber-800">Poles for Hotspot Only</div>
+                    <div className="text-2xl font-bold text-amber-700 mt-1">
+                      {model.hotspotUnits} <span className="text-sm font-semibold">units</span>
+                    </div>
+                    <div className="text-[11px] text-amber-800/80 mt-1">
+                      For {activeAcres}-ac active zone
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4 GUIDED NAVIGATION TABS */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="flex border-b border-slate-200 overflow-x-auto tab-scroll bg-slate-50/70">
+                    {[
+                      { id: 'geometry', label: '1. Coverage & Sensor Count' },
+                      { id: 'modality', label: '2. Pole vs. Drone vs. Robot' },
+                      { id: 'market', label: '3. U.S. Market Size (EPA Data)' },
+                      { id: 'power', label: '4. Buyer Power Map & Roadmap' }
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`px-4 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition ${
+                          activeTab === tab.id
+                            ? 'border-teal-600 text-teal-800 bg-white'
+                            : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100/60'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="p-4 sm:p-6">
+                    {/* TAB 1: COVERAGE & SENSOR COUNT */}
+                    {activeTab === 'geometry' && (
+                      <div className="space-y-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              Visual Site Map & Hexagonal Sensor Spacing
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Shows how many 360° poles are needed to cover the full landfill vs. just the active dumping hotspot.
+                            </p>
+                          </div>
+                          <div className="flex gap-1.5 flex-wrap">
+                            <Badge variant="teal">Physics Model</Badge>
+                            <Badge variant="indigo">Interview Benchmarks</Badge>
+                          </div>
+                        </div>
+
+                        {/* Interactive SVG Map */}
+                        <div className="bg-slate-900 rounded-xl p-4 border border-slate-800">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 mb-3">
+                            <div className="flex items-center gap-4 flex-wrap">
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-3 h-3 rounded-full bg-teal-400/30 border border-teal-400 inline-block"></span>
+                                Real-World Reach ({model.effectiveRangeM}m)
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-3 h-3 rounded-full border border-dashed border-slate-400 inline-block"></span>
+                                Ideal Lab Reach ({nominalRangeM}m)
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-3 h-3 rounded-xs bg-amber-500/30 border border-amber-400 inline-block"></span>
+                                Active Hotspot ({activeAcres} ac)
+                              </span>
+                            </div>
+                            <span className="text-slate-400">
+                              {totalAcres} ac total · {model.wholeSiteUnits} full-site poles
+                            </span>
+                          </div>
+
+                          <svg
+                            viewBox={`0 0 ${svgMap.W} ${svgMap.H}`}
+                            className="w-full h-auto max-h-[340px] rounded-lg bg-slate-950/70"
+                          >
+                            {/* Subtle grid */}
+                            <defs>
+                              <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+                                <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#1e293b" strokeWidth="0.7" />
+                              </pattern>
+                            </defs>
+                            <rect width={svgMap.W} height={svgMap.H} fill="url(#grid)" />
+
+                            {/* Total Landfill Boundary */}
+                            <rect
+                              x={svgMap.siteX}
+                              y={svgMap.siteY}
+                              width={svgMap.siteW}
+                              height={svgMap.siteH}
+                              rx="10"
+                              fill="#0f172a"
+                              stroke="#475569"
+                              strokeWidth="2"
+                            />
+                            <text
+                              x={svgMap.siteX + 10}
+                              y={svgMap.siteY + 18}
+                              fill="#94a3b8"
+                              fontSize="11"
+                              fontWeight="600"
+                            >
+                              Regulated Landfill Footprint ({totalAcres} acres)
+                            </text>
+
+                            {/* Active Dumping Cell / Hotspot */}
+                            <rect
+                              x={svgMap.actX}
+                              y={svgMap.actY}
+                              width={svgMap.actW}
+                              height={svgMap.actH}
+                              rx="6"
+                              fill="rgba(245, 158, 11, 0.16)"
+                              stroke="#f59e0b"
+                              strokeWidth="1.5"
+                              strokeDasharray="4 3"
+                            />
+                            <text
+                              x={svgMap.actX + 6}
+                              y={svgMap.actY + 14}
+                              fill="#fbbf24"
+                              fontSize="10"
+                              fontWeight="600"
+                            >
+                              Hotspot ({activeAcres} ac)
+                            </text>
+
+                            {/* Sensor Coverage Circles */}
+                            {svgMap.nodes.map((n, idx) => (
+                              <g key={idx}>
+                                {idx === 0 && (
+                                  <circle
+                                    cx={n.x}
+                                    cy={n.y}
+                                    r={svgMap.rNomPx}
+                                    fill="none"
+                                    stroke="#64748b"
+                                    strokeWidth="1"
+                                    strokeDasharray="3 3"
+                                  />
+                                )}
+                                <circle
+                                  cx={n.x}
+                                  cy={n.y}
+                                  r={svgMap.rEffPx}
+                                  fill={n.inHotspot ? 'rgba(245, 158, 11, 0.18)' : 'rgba(20, 184, 166, 0.14)'}
+                                  stroke={n.inHotspot ? '#fbbf24' : '#2dd4bf'}
+                                  strokeWidth="1"
+                                />
+                                <circle
+                                  cx={n.x}
+                                  cy={n.y}
+                                  r="3.2"
+                                  fill={n.inHotspot ? '#f59e0b' : '#14b8a6'}
+                                />
+                              </g>
+                            ))}
+                          </svg>
+                        </div>
+
+                        {/* Reach Shrinkage Breakdown Chart */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-center">
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-900 mb-1">
+                              Why Real-World Reach Shrinks ({nominalRangeM}m → {model.effectiveRangeM}m)
+                            </h4>
+                            <p className="text-xs text-slate-500 mb-3">
+                              Each field obstacle compounds to reduce how far a camera can reliably pinpoint a methane leak.
+                            </p>
+                            <ChartCanvas
+                              type="bar"
+                              height={210}
+                              data={deratingChartData}
+                              options={{
+                                plugins: { legend: { display: false } },
+                                scales: {
+                                  y: {
+                                    beginAtZero: true,
+                                    max: Math.max(300, nominalRangeM + 20),
+                                    title: { display: true, text: 'Meters', font: { size: 11 } }
+                                  },
+                                  x: { ticks: { font: { size: 10 } } }
+                                }
+                              }}
+                            />
+                          </div>
+
+                          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-2.5 text-xs">
+                            <div className="font-bold text-slate-900">Key Engineering Takeaways</div>
+                            <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                              <span className="font-semibold text-teal-800">1. Square-Law Sensitivity:</span> Cutting camera reach in half ({nominalRangeM}m → {Math.round(nominalRangeM / 2)}m) quadruples the number of poles required to cover the same acreage.
+                            </div>
+                            <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                              <span className="font-semibold text-amber-800">2. Hotspot Targeting Wins:</span> Covering only the {activeAcres}-acre active zone takes <strong>{model.hotspotUnits} poles</strong> vs. <strong>{model.wholeSiteUnits} poles</strong> for the entire site—saving {Math.max(0, Math.round((1 - model.hotspotUnits / model.wholeSiteUnits) * 100))}% in hardware CapEx.
+                            </div>
+                            <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                              <span className="font-semibold text-slate-800">3. Manual Walking Baseline:</span> Under EPA rules (≤2 mph walking), technicians currently walk <strong>{model.walkMilesPerQuarter.toFixed(1)} miles/quarter</strong> ({Math.round(model.walkHoursPerYear)} hrs/yr) on a {totalAcres}-acre landfill.
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TAB 2: POLE VS DRONE VS ROBOT */}
+                    {activeTab === 'modality' && (
+                      <div className="space-y-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              5-Year Total Cost & Field Feasibility by Robotic Platform
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Compares manual Method 21 walking against Stationary Poles, Monthly OGI Drones, and Ground Robots (UGVs).
+                            </p>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <Badge variant="indigo">Interview Cost Anchors</Badge>
+                            <Badge variant="slate">5-Yr TCO Model</Badge>
+                          </div>
+                        </div>
+
+                        <ChartCanvas
+                          type="bar"
+                          height={240}
+                          data={tcoChartData}
+                          options={{
+                            indexAxis: 'y',
+                            plugins: { legend: { display: false } },
+                            scales: {
+                              x: {
+                                beginAtZero: true,
+                                ticks: {
+                                  callback: (v) => '$' + (v / 1000).toLocaleString() + 'k',
+                                  font: { size: 11 }
+                                }
+                              },
+                              y: { ticks: { font: { size: 11 } } }
+                            }
+                          }}
+                        />
+
+                        {/* Modality Comparison Cards */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
+                          <div className="rounded-xl border-2 border-teal-500 bg-teal-50/30 p-4 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900 text-sm">Stationary 360° Pole</span>
+                              <Badge variant="teal">Best Beachhead</Badge>
+                            </div>
+                            <div className="text-slate-600">
+                              <strong>5-Yr Cost:</strong> ${(model.hotspotPole5YrTCO / 1000).toFixed(0)}k (Hotspot) · ${(model.wholePole5YrTCO / 1000).toFixed(0)}k (Full)
+                            </div>
+                            <p className="text-slate-600 leading-relaxed">
+                              <strong>Pros:</strong> Continuous 24/7 alerts; ideal for positive-pressure flares, LFG-to-energy plants, active cells, and elevated overlooks.
+                            </p>
+                            <p className="text-slate-600 leading-relaxed">
+                              <strong>Cons:</strong> Blinded by tall scrub brush unless mounted on a high ridge; uneconomical across 300+ flat acres.
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900 text-sm">OGI Aerial Drone</span>
+                              <Badge variant="indigo">Best Full-Site</Badge>
+                            </div>
+                            <div className="text-slate-600">
+                              <strong>5-Yr Cost:</strong> ${(model.drone5YrTCO / 1000).toFixed(0)}k (Monthly sweeps)
+                            </div>
+                            <p className="text-slate-600 leading-relaxed">
+                              <strong>Pros:</strong> Surveys 365 acres in 1 day under consistent barometric pressure; flies safely over steep slopes and scrub brush without snagging hoses.
+                            </p>
+                            <p className="text-slate-600 leading-relaxed">
+                              <strong>Cons:</strong> Periodic snapshots only; grounded by 30+ mph winds, rain, and FAA/pilot scheduling windows.
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900 text-sm">Ground Robot (UGV)</span>
+                              <Badge variant="amber">High Terrain Risk</Badge>
+                            </div>
+                            <div className="text-slate-600">
+                              <strong>5-Yr Cost:</strong> ${(model.ugv5YrTCO / 1000).toFixed(0)}k ({model.ugvCount} units needed)
+                            </div>
+                            <p className="text-slate-600 leading-relaxed">
+                              <strong>Pros:</strong> Carries heavy payloads close to ground-level well boots; unaffected by FAA airspace rules.
+                            </p>
+                            <p className="text-slate-600 leading-relaxed">
+                              <strong>Cons:</strong> Bogged down by steep canyon slopes ({slopePct}%), thick brush ({vegPct}%), winter mud, and shifting active waste lifts.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TAB 3: U.S. MARKET SIZE (EPA LMOP DATA) */}
+                    {activeTab === 'market' && (
+                      <div className="space-y-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              U.S. Addressable Market Across 2,641 EPA LMOP Landfills
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Contrasts the realistic Positive-Pressure Beachhead against theoretical whole-landfill deployment at {model.effectiveRangeM}m reach.
+                            </p>
+                          </div>
+                          <Badge variant="emerald">EPA LMOP Verified Dataset</Badge>
+                        </div>
+
+                        {/* Funnel & Beachhead Sizing Cards */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                            <div className="text-[11px] font-semibold uppercase text-slate-500">Total U.S. Landfills</div>
+                            <div className="text-2xl font-bold text-slate-900 mt-1">2,641</div>
+                            <div className="text-xs text-slate-600 mt-1">
+                              1,266 Open · 1,347 Closed · 1,245 with gas collection (GCCS)
+                            </div>
+                          </div>
+
+                          <div className="p-4 rounded-xl bg-teal-50 border border-teal-200">
+                            <div className="text-[11px] font-semibold uppercase text-teal-800">
+                              Recommended Wedge (Positive-Pressure)
+                            </div>
+                            <div className="text-2xl font-bold text-teal-800 mt-1">
+                              {model.positivePressureBeachheadUnits.toLocaleString()} <span className="text-sm font-semibold">units</span>
+                            </div>
+                            <div className="text-xs text-teal-900/80 mt-1">
+                              Across <strong>1,205</strong> sites with flares (1,295 pads) & LFGTE/RNG plants (884 projects)
+                            </div>
+                          </div>
+
+                          <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
+                            <div className="text-[11px] font-semibold uppercase text-indigo-800">
+                              Full-Surface GCCS Ceiling (@ {model.effectiveRangeM}m)
+                            </div>
+                            <div className="text-2xl font-bold text-indigo-900 mt-1">
+                              {model.scaledNationalWholeSiteUnits.toLocaleString()} <span className="text-sm font-semibold">units</span>
+                            </div>
+                            <div className="text-xs text-indigo-900/80 mt-1">
+                              If covering every acre of all 1,245 U.S. gas-collecting landfills
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Top 12 States Chart */}
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900 mb-1">
+                            Top 12 U.S. States by Gas-Collecting & Positive-Pressure Landfills
+                          </h4>
+                          <p className="text-xs text-slate-500 mb-3">
+                            California leads the nation (159 GCCS sites; 156 with positive-pressure infrastructure) and enforces the strictest new Landfill Methane Rule (LMR).
+                          </p>
+                          <ChartCanvas
+                            type="bar"
+                            height={240}
+                            data={stateChartData}
+                            options={{
+                              plugins: { legend: { position: 'top', labels: { font: { size: 11 } } } },
+                              scales: {
+                                y: { beginAtZero: true, ticks: { font: { size: 11 } } },
+                                x: { ticks: { font: { size: 11 } } }
+                              }
+                            }}
+                          />
+                        </div>
+
+                        {/* State Benchmark Table */}
+                        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                          <table className="min-w-full text-xs text-left">
+                            <thead className="bg-slate-100 text-slate-700 font-semibold">
+                              <tr>
+                                <th className="px-3 py-2">State</th>
+                                <th className="px-3 py-2">GCCS Sites</th>
+                                <th className="px-3 py-2">Open / Closed</th>
+                                <th className="px-3 py-2">Positive-Pressure Sites</th>
+                                <th className="px-3 py-2">LFGTE / RNG Projects</th>
+                                <th className="px-3 py-2">Median Size</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {TOP_STATES.slice(0, 8).map((s) => (
+                                <tr key={s.state} className="hover:bg-slate-50">
+                                  <td className="px-3 py-2 font-semibold text-slate-900">{s.name} ({s.state})</td>
+                                  <td className="px-3 py-2">{s.gccs}</td>
+                                  <td className="px-3 py-2 text-slate-600">{s.openGccs} / {s.closedGccs}</td>
+                                  <td className="px-3 py-2 font-semibold text-teal-700">{s.posPressure}</td>
+                                  <td className="px-3 py-2">{s.opProjects} active · {s.ucProjects} planned</td>
+                                  <td className="px-3 py-2 text-slate-600">{s.medAcres} ac ({s.medWells} wells)</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TAB 4: BUYER POWER MAP & ROADMAP */}
+                    {activeTab === 'power' && (
+                      <div className="space-y-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              Who Holds Veto Power & What Features Must Be Built First
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Click any stakeholder below to inspect their buying triggers and dealbreakers from our interviews.
+                            </p>
+                          </div>
+                          <Badge variant="indigo">Interview Synthesis</Badge>
+                        </div>
+
+                        {/* Interactive Stakeholder Power/Interest Matrix */}
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                          <div className="md:col-span-7 bg-slate-900 rounded-xl p-4 border border-slate-800 flex flex-col justify-between">
+                            <div className="flex justify-between text-[11px] text-slate-400 mb-2">
+                              <span>Stakeholder Power vs. Daily Interest Matrix</span>
+                              <span>Click a dot to inspect</span>
+                            </div>
+                            <svg viewBox="0 0 400 260" className="w-full h-auto bg-slate-950/70 rounded-lg">
+                              {/* Quadrant dividers */}
+                              <line x1="200" y1="15" x2="200" y2="235" stroke="#334155" strokeDasharray="4 4" />
+                              <line x1="25" y1="125" x2="385" y2="125" stroke="#334155" strokeDasharray="4 4" />
+                              <text x="32" y="28" fill="#64748b" fontSize="9">HIGH POWER · LOW DAILY INTEREST</text>
+                              <text x="210" y="28" fill="#2dd4bf" fontSize="9" fontWeight="600">HIGH POWER · HIGH INTEREST (WIN HERE)</text>
+                              <text x="32" y="230" fill="#64748b" fontSize="9">LOW POWER · LOW INTEREST</text>
+                              <text x="210" y="230" fill="#94a3b8" fontSize="9">LOW POWER · MODERATE INTEREST</text>
+
+                              {STAKEHOLDERS.map((st) => {
+                                const cx = 30 + (st.interest / 100) * 340;
+                                const cy = 230 - (st.power / 100) * 200;
+                                const isSel = selectedStakeholder.id === st.id;
+                                return (
+                                  <g
+                                    key={st.id}
+                                    onClick={() => setSelectedStakeholder(st)}
+                                    style={{ cursor: 'pointer' }}
+                                  >
+                                    {isSel && (
+                                      <circle cx={cx} cy={cy} r="18" fill="none" stroke="#ffffff" strokeWidth="1.5" />
+                                    )}
+                                    <circle cx={cx} cy={cy} r="11" fill={st.color} stroke="#0f172a" strokeWidth="2" />
+                                    <text
+                                      x={cx}
+                                      y={cy - 15}
+                                      textAnchor="middle"
+                                      fill={isSel ? '#ffffff' : '#cbd5e1'}
+                                      fontSize="10"
+                                      fontWeight={isSel ? '700' : '500'}
+                                    >
+                                      {st.role.split(' (')[0]}
+                                    </text>
+                                  </g>
+                                );
+                              })}
+                            </svg>
+                          </div>
+
+                          {/* Selected Stakeholder Card */}
+                          <div className="md:col-span-5 bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col justify-between space-y-3">
+                            <div>
+                              <div className="text-[11px] font-semibold text-teal-700 uppercase">
+                                {selectedStakeholder.quadrant}
+                              </div>
+                              <h4 className="text-base font-bold text-slate-900 mt-0.5">
+                                {selectedStakeholder.role}
+                              </h4>
+                              <div className="text-xs text-slate-500">{selectedStakeholder.example}</div>
+
+                              <div className="mt-3 space-y-2.5 text-xs">
+                                <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                                  <div className="font-semibold text-slate-800 mb-0.5">What Drives Approval:</div>
+                                  <p className="text-slate-600 leading-relaxed">{selectedStakeholder.caresAbout}</p>
+                                </div>
+                                <div className="p-2.5 bg-rose-50/70 rounded-lg border border-rose-200">
+                                  <div className="font-semibold text-rose-900 mb-0.5">Hard Veto / Dealbreaker:</div>
+                                  <p className="text-rose-800 leading-relaxed">{selectedStakeholder.vetoTrigger}</p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Feature Prioritization Roadmap */}
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900 mb-3">
+                            Prioritized Engineering & Product Roadmap (P0 → P2)
+                          </h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {FEATURE_ROADMAP.map((feat, idx) => (
+                              <div key={idx} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${feat.badgeClass}`}>
+                                    {feat.priority}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-bold text-slate-900">{feat.title}</div>
+                                <p className="text-[11px] text-slate-600 leading-relaxed">
+                                  <strong>Evidence:</strong> {feat.why}
+                                </p>
+                                <p className="text-[11px] text-teal-800 bg-teal-50/60 px-2 py-1 rounded">
+                                  <strong>Spec:</strong> {feat.spec}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+
+          {/* FOOTER */}
+          <footer className="bg-white border-t border-slate-200 py-3.5 px-4 sm:px-6 text-[11px] text-slate-500">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+              <span>
+                Data Sources: U.S. EPA LMOP National Database (2,641 Landfills; 760 Operational & 124 Planned LFG Projects) & Field Interviews (King County WA, LA County CA).
+              </span>
+              <span>
+                Built for GitHub Pages · Self-Contained Single-File Build
+              </span>
+            </div>
+          </footer>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
